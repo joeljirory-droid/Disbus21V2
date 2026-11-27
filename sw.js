@@ -30,9 +30,9 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const sameOrigin = new URL(e.request.url).origin === location.origin;
   // Para archivos propios, saltar la caché HTTP del navegador (GitHub Pages guarda 10 min)
-  const req = sameOrigin ? new Request(e.request, { cache: 'no-cache' }) : e.request;
+  const req = sameOrigin ? fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(e.request);
   e.respondWith(
-    fetch(req).then(res => {
+    req.then(res => {
       if (res && res.ok && new URL(e.request.url).origin === location.origin) {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));
