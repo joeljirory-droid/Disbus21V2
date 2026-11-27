@@ -948,6 +948,10 @@ function checkPwd() {
       <div class="ptab active" id="ptab-mes" onclick="setPeriodo('mes',this)">Mes natural</div>
       <div class="ptab" id="ptab-plus" onclick="setPeriodo('plus',this)">Pluses 16→15</div>
     </div>
+    <button id="btnModoVac" onclick="toggleModoVac()" style="width:100%;margin:0 0 10px;padding:10px;border-radius:10px;border:1px solid rgba(139,92,246,0.4);background:rgba(139,92,246,0.08);color:var(--purple);font-weight:700;font-size:13px;cursor:pointer;">🏖️ Marcar vacaciones</button>
+    <div id="barraModoVac" style="display:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(139,92,246,0.15);border:1px solid var(--purple);font-size:12px;color:var(--text);">
+      Toca los días para marcar o quitar vacaciones. <strong id="vacModoNums" style="color:var(--purple);"></strong>
+    </div>
     <div class="dow-header">
       <div class="dow-cell">LUN</div>
       <div class="dow-cell">MAR</div>
@@ -1123,7 +1127,7 @@ function checkPwd() {
         </div>
         <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--muted);">
           <span id="vacancesStatus"></span>
-          <span>22 días laborables</span>
+          <span>Días de vacaciones del año</span>
         </div>
       </div>
 
@@ -1246,6 +1250,13 @@ function checkPwd() {
               <div style="display:flex;align-items:center;gap:6px;">
                 <input type="number" id="poliza" step="0.01" min="0" max="100" onchange="guardarConfig()" style="width:64px;padding:4px 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--mono);font-size:13px;text-align:right;">
                 <span style="color:var(--muted);font-size:13px;">€</span>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;">
+              <span style="font-size:13px;color:var(--text);">🏖️ Días de vacaciones al año</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="number" id="diasVacaciones" step="1" min="0" onchange="guardarConfig()" style="width:80px;padding:4px 8px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--mono);font-size:13px;text-align:right;">
+                <span style="color:var(--muted);font-size:13px;">días</span>
               </div>
             </div>
             <!-- SALARIO Y COMPLEMENTOS -->
@@ -1529,6 +1540,8 @@ function guardarConfig() {
   config.bolsaVacaciones = parseFloat(document.getElementById('bolsaVacaciones').value)|| 29.51;
   config.dietaComida     = parseFloat(document.getElementById('dietaComida').value)    || 15.81;
   config.dietaFuera      = parseFloat(document.getElementById('dietaFuera').value)     || 29.41;
+  const _dv = parseInt(document.getElementById('diasVacaciones').value);
+  config.diasVacaciones  = isNaN(_dv) ? 22 : _dv;
   localStorage.setItem('disbus_cfg', JSON.stringify(config));
   recalcFijos();
   updateHeader();
@@ -1626,6 +1639,7 @@ function cargarPcts() {
   document.getElementById('bolsaVacaciones').value = config.bolsaVacaciones ?? 29.51;
   document.getElementById('dietaComida').value     = config.dietaComida     ?? 15.81;
   document.getElementById('dietaFuera').value      = config.dietaFuera      ?? 29.41;
+  document.getElementById('diasVacaciones').value  = config.diasVacaciones  ?? 22;
 }
 
 function showPanel(id) {
@@ -1667,6 +1681,7 @@ function cambiarMes(dir) {
   if (calMes>11) { calMes=0; calYear++; }
   if (calMes<0)  { calMes=11; calYear--; }
   renderCal();
+  actualizarBarraVac();
 }
 
 function renderCal() {
@@ -1748,7 +1763,7 @@ function renderCal() {
 
   // Footer
   const df = getDiasPeriodo();
-  const trab = df.filter(d => d.tipo!=='descanso' && d.tipo!=='permiso');
+  const trab = df.filter(d => d.tipo!=='descanso' && d.tipo!=='permiso' && d.tipo!=='vacances');
   const extras = trab.reduce((s,d) => s+(d.total||0), 0);
   const horas = trab.reduce((s,d) => s+(d.totalH||0), 0);
   const mesesC = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
@@ -1788,7 +1803,47 @@ function getDiasPeriodo() {
   });
 }
 
+let modoVac = false;
+function toggleModoVac() {
+  modoVac = !modoVac;
+  const btn = document.getElementById('btnModoVac');
+  btn.textContent = modoVac ? '✅ Hecho' : '🏖️ Marcar vacaciones';
+  btn.style.background = modoVac ? 'var(--purple)' : 'rgba(139,92,246,0.08)';
+  btn.style.color = modoVac ? '#fff' : 'var(--purple)';
+  document.getElementById('barraModoVac').style.display = modoVac ? 'block' : 'none';
+  actualizarBarraVac();
+}
+function actualizarBarraVac() {
+  const anio = calYear;
+  const total = config.diasVacaciones ?? 22;
+  const usadas = getVacancesUsades(anio);
+  const el = document.getElementById('vacModoNums');
+  if (el) el.textContent = `${usadas} / ${total} días en ${anio}`;
+}
+function toggleVacDia(fecha) {
+  const dato = dias.find(x => x.fecha === fecha);
+  if (dato && dato.tipo === 'vacances') {
+    dias = dias.filter(d => d.fecha !== fecha);
+  } else {
+    const anio = Number(fecha.slice(0,4));
+    const total = config.diasVacaciones ?? 22;
+    if (getVacancesUsades(anio) >= total) { showToast(`⚠️ Ya tienes los ${total} días de vacaciones de ${anio}`); return; }
+    if (dato && dato.tipo !== 'descanso' && dato.tipo !== 'permiso') {
+      if (!confirm('Este día ya tiene un servicio registrado. ¿Cambiarlo por vacaciones?')) return;
+    }
+    dias = dias.filter(d => d.fecha !== fecha);
+    dias.push({ fecha, tipo: 'vacances', notas: dato?.notas || '' });
+    dias.sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  }
+  guardarLS();
+  updateHeader();
+  renderCal();
+  renderVacancesCounter();
+  actualizarBarraVac();
+}
+
 function diaClick(fecha) {
+  if (modoVac) { toggleVacDia(fecha); return; }
   const dato = dias.find(x => x.fecha === fecha);
   if (!dato) {
     document.getElementById('fecha').value = fecha;
@@ -2021,14 +2076,16 @@ function onTipoChange() {
   calcular();
 }
 
-function getVacancesUsades() {
-  return dias.filter(d => d.tipo === 'vacances').length;
+function getVacancesUsades(anio) {
+  anio = anio ?? new Date().getFullYear();
+  return dias.filter(d => d.tipo === 'vacances' && d.fecha.startsWith(String(anio))).length;
 }
 
 function renderVacancesCounter() {
   const card = document.getElementById('vacancesCounterCard');
-  const usades = getVacancesUsades();
-  const total = 22;
+  const _f = document.getElementById('fecha').value;
+  const usades = getVacancesUsades(_f ? Number(_f.slice(0,4)) : undefined);
+  const total = config.diasVacaciones ?? 22;
   const restants = total - usades;
   const pct = Math.min(100, Math.round((usades / total) * 100));
   card.style.display = 'block';
@@ -2152,8 +2209,9 @@ function guardar() {
 
   // Validar vacances: comprobar que no se superen los 22 dias
   if (tipo === 'vacances') {
-    const yaHay = dias.filter(d => d.tipo === 'vacances' && d.fecha !== fecha).length;
-    if (yaHay >= 22) { showToast('⚠️ ¡Ya has agotado los 22 días de vacaciones!'); return; }
+    const _tv = config.diasVacaciones ?? 22;
+    const yaHay = dias.filter(d => d.tipo === 'vacances' && d.fecha !== fecha && d.fecha.slice(0,4) === fecha.slice(0,4)).length;
+    if (yaHay >= _tv) { showToast(`⚠️ ¡Ya has agotado los ${_tv} días de vacaciones!`); return; }
   }
 
   // Si ya existe, lo reemplaza directamente (viene de editarDia)
@@ -2311,23 +2369,24 @@ function renderResumen() {
   const dIRPF      = bruto * pctI / 100;
   const totalDed   = dComunes + dAccidente + dIRPF + pol;
   const neto       = bruto - totalDed;
-  const vacUsades = dias.filter(d => d.tipo === 'vacances').length;
-  const vacRestants = 22 - vacUsades;
-  const vacPct = Math.min(100, Math.round((vacUsades / 22) * 100));
+  const vacTotal = config.diasVacaciones ?? 22;
+  const vacUsades = getVacancesUsades(finPer.getFullYear());
+  const vacRestants = vacTotal - vacUsades;
+  const vacPct = Math.min(100, Math.round((vacUsades / vacTotal) * 100));
   const vacColor = vacRestants <= 0 ? 'var(--red)' : vacRestants <= 5 ? 'var(--accent)' : 'var(--purple)';
   const vacStatus = vacRestants <= 0 ? '⚠️ Agotadas' : `Quedan <strong>${vacRestants}</strong> días`;
   const vacancesHtml = `
     <div style="background:rgba(139,92,246,0.06);border:1px solid rgba(139,92,246,0.3);border-radius:14px;padding:14px;margin-bottom:12px;">
       <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;">
         <div style="font-size:12px;color:var(--muted2);font-family:var(--mono);text-transform:uppercase;letter-spacing:0.05em;">🏖️ Vacaciones anuales</div>
-        <div style="font-size:13px;font-weight:700;font-family:var(--mono);color:${vacColor};">${vacUsades} / 22 días</div>
+        <div style="font-size:13px;font-weight:700;font-family:var(--mono);color:${vacColor};">${vacUsades} / ${vacTotal} días</div>
       </div>
       <div class="jornada-bar-bg">
         <div class="jornada-bar-fill" style="width:${vacPct}%;background:${vacColor};"></div>
       </div>
       <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--muted);">
         <span>${vacStatus}</span>
-        <span>22 días laborables</span>
+        <span>Año ${finPer.getFullYear()}</span>
       </div>
     </div>`;
 
