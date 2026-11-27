@@ -1195,7 +1195,7 @@ function checkPwd() {
       <div class="res-section">
         <div class="res-section-title">⚙️ Configuración</div>
         <div style="color:var(--muted);font-size:12px;margin-bottom:16px;">
-          Selecciona tu secuencia de descanso. Los días libres se marcarán automáticamente en el calendario según el cuadrante oficial 2026.
+          Selecciona tu secuencia de descanso. Los días libres se marcarán automáticamente en el calendario según el cuadrante oficial (se repite cada 35 días, también en 2027 y siguientes).
         </div>
         <div style="margin-bottom:12px;">
           <div style="font-size:12px;color:var(--muted);margin-bottom:8px;font-family:var(--mono);text-transform:uppercase;letter-spacing:0.05em;">Mi Secuencia</div>
@@ -1443,6 +1443,20 @@ const FESTIVOS_NAC = new Set([
   '2026-12-08', // Inmaculada Concepción
   '2026-12-25', // Navidad
   '2026-12-26', // Sant Esteve (Cataluña)
+  // 2027 — Ordre EMT/52/2026 (DOGC 1/4/2026). 15 ago y 26 dic caen en domingo.
+  '2027-01-01', // Año Nuevo
+  '2027-01-06', // Reyes
+  '2027-03-26', // Viernes Santo
+  '2027-03-29', // Lunes de Pascua (Cataluña)
+  '2027-05-01', // Día del Trabajo
+  '2027-06-24', // Sant Joan (Cataluña)
+  '2027-09-11', // Diada Nacional de Catalunya
+  '2027-09-24', // La Mercè (Barcelona)
+  '2027-10-12', // Fiesta Nacional España
+  '2027-11-01', // Todos los Santos
+  '2027-12-06', // Constitución
+  '2027-12-08', // Inmaculada Concepción
+  '2027-12-25', // Navidad
 ]);
 
 let dias = JSON.parse(localStorage.getItem('disbus_v2') || '[]');
@@ -1475,9 +1489,32 @@ const LIBRES = {
   5: new Set(["2026-01-03","2026-01-04","2026-01-08","2026-01-09","2026-01-13","2026-01-14","2026-01-18","2026-01-25","2026-01-26","2026-01-31","2026-02-07","2026-02-08","2026-02-12","2026-02-13","2026-02-17","2026-02-18","2026-02-22","2026-03-01","2026-03-02","2026-03-07","2026-03-14","2026-03-15","2026-03-19","2026-03-20","2026-03-24","2026-03-25","2026-03-29","2026-04-05","2026-04-06","2026-04-11","2026-04-18","2026-04-19","2026-04-23","2026-04-24","2026-04-28","2026-04-29","2026-05-03","2026-05-10","2026-05-11","2026-05-16","2026-05-23","2026-05-24","2026-05-28","2026-05-29","2026-06-02","2026-06-03","2026-06-07","2026-06-14","2026-06-15","2026-06-20","2026-06-27","2026-06-28","2026-07-02","2026-07-03","2026-07-07","2026-07-08","2026-07-12","2026-07-19","2026-07-20","2026-07-25","2026-08-01","2026-08-02","2026-08-06","2026-08-07","2026-08-11","2026-08-12","2026-08-16","2026-08-23","2026-08-24","2026-08-29","2026-09-05","2026-09-06","2026-09-10","2026-09-11","2026-09-15","2026-09-16","2026-09-20","2026-09-27","2026-09-28","2026-10-03","2026-10-10","2026-10-11","2026-10-15","2026-10-16","2026-10-20","2026-10-21","2026-10-25","2026-11-01","2026-11-02","2026-11-07","2026-11-14","2026-11-15","2026-11-19","2026-11-20","2026-11-24","2026-11-25","2026-11-29","2026-12-06","2026-12-07","2026-12-12","2026-12-19","2026-12-20","2026-12-24","2026-12-25","2026-12-29","2026-12-30"])
 };
 
+// El cuadrante se repite exactamente cada 35 días (comprobado en todo 2026),
+// así que cualquier fecha se traslada a su equivalente dentro de 2026.
+const CICLO_LIBRES = 35;
+const _BASE_LIBRES = Date.UTC(2026, 0, 1);
+function _isoUTC(ms) { return new Date(ms).toISOString().slice(0,10); }
+function esLibreFecha(seq, fecha) {
+  if (!LIBRES[seq]) return false;
+  const [y,m,d] = fecha.split('-').map(Number);
+  const diff = Math.round((Date.UTC(y, m-1, d) - _BASE_LIBRES) / 86400000);
+  const off = ((diff % CICLO_LIBRES) + CICLO_LIBRES) % CICLO_LIBRES;
+  // primer equivalente dentro de 2026 (el ciclo cabe varias veces en el año)
+  return LIBRES[seq].has(_isoUTC(_BASE_LIBRES + off * 86400000));
+}
+function libresEntre(seq, desdeISO, hastaISO) {
+  const out = [];
+  const [y1,m1,d1] = desdeISO.split('-').map(Number);
+  const [y2,m2,d2] = hastaISO.split('-').map(Number);
+  for (let t = Date.UTC(y1,m1-1,d1); t <= Date.UTC(y2,m2-1,d2); t += 86400000) {
+    const iso = _isoUTC(t);
+    if (esLibreFecha(seq, iso)) out.push(iso);
+  }
+  return out;
+}
 function esLibreSeq(fecha) {
   if (!config.mostrarLibres || !config.seq) return false;
-  return LIBRES[config.seq] && LIBRES[config.seq].has(fecha);
+  return esLibreFecha(config.seq, fecha);
 }
 
 function guardarConfig() {
@@ -1535,9 +1572,10 @@ function renderSeqInfo() {
     return;
   }
   const hoy = new Date().toISOString().slice(0,10);
-  const libresRestantes = [...LIBRES[config.seq]].filter(d => d >= hoy).length;
-  const totalAnio = LIBRES[config.seq].size;
-  el.innerHTML = `<div style="color:var(--text)">Secuencia <strong style="color:var(--green)">${config.seq}</strong> · ${totalAnio} días libres en 2026</div>
+  const anio = Number(hoy.slice(0,4));
+  const libresRestantes = libresEntre(config.seq, hoy, `${anio}-12-31`).length;
+  const totalAnio = libresEntre(config.seq, `${anio}-01-01`, `${anio}-12-31`).length;
+  el.innerHTML = `<div style="color:var(--text)">Secuencia <strong style="color:var(--green)">${config.seq}</strong> · ${totalAnio} días libres en ${anio}</div>
   <div style="margin-top:4px;">Quedan <strong style="color:var(--accent)">${libresRestantes}</strong> días libres en lo que resta del año</div>`;
 }
 
@@ -1547,7 +1585,8 @@ function renderProximosLibres() {
   const hoy = new Date().toISOString().slice(0,10);
   const DIAS_ES = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
   const MESES_ES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-  const proximos = [...LIBRES[config.seq]].filter(d => d >= hoy).sort().slice(0,14);
+  const _h = new Date(hoy + 'T12:00:00'); _h.setDate(_h.getDate() + 90);
+  const proximos = libresEntre(config.seq, hoy, _h.toISOString().slice(0,10)).slice(0,14);
   
   let html = '<div style="display:flex;flex-wrap:wrap;gap:6px;">';
   for (const d of proximos) {
