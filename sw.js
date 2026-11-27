@@ -1,4 +1,4 @@
-const CACHE = 'disbus-v2-2026-11';
+const CACHE = 'disbus-v3-2026-11-27';
 const ASSETS = [
   './',
   './index.html',
@@ -28,8 +28,11 @@ self.addEventListener('activate', e => {
 // Network-first: siempre intenta la versión más reciente; si no hay conexión, usa la guardada
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  const sameOrigin = new URL(e.request.url).origin === location.origin;
+  // Para archivos propios, saltar la caché HTTP del navegador (GitHub Pages guarda 10 min)
+  const req = sameOrigin ? new Request(e.request, { cache: 'no-cache' }) : e.request;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(req).then(res => {
       if (res && res.ok && new URL(e.request.url).origin === location.origin) {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));
